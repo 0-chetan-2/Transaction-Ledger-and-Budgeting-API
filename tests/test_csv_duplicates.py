@@ -5,6 +5,7 @@ from decimal import Decimal
 from app.services.csv_service import (
     generate_transaction_fingerprint,
     filter_duplicate_transactions,
+    get_import_candidate_keys,
 )
 
 
@@ -68,3 +69,51 @@ def test_different_amount_is_not_duplicate():
 
     assert len(new_transactions) == 2
     assert len(duplicates) == 0
+
+def test_identical_transactions_produce_one_candidate_key():
+    transaction1 = create_transaction("Google Pay", "850.00")
+    transaction2 = create_transaction("Google Pay", "850.00")
+
+    candidate_keys = get_import_candidate_keys([
+        transaction1,
+        transaction2
+    ])
+
+    assert len(candidate_keys) == 1
+
+def test_different_dates_produce_different_candidate_keys():
+    transaction1 = create_transaction("Google Pay", "850.00")
+
+    transaction2 = create_transaction("Google Pay", "850.00")
+    transaction2["transaction_date"] = datetime(2026, 10, 8)
+
+    candidate_keys = get_import_candidate_keys([
+        transaction1,
+        transaction2
+    ])
+
+    assert len(candidate_keys) == 2
+
+def test_different_amounts_produce_different_candidate_keys():
+    transaction1 = create_transaction("Google Pay", "850.00")
+    transaction2 = create_transaction("Google Pay", "950.00")
+
+    candidate_keys = get_import_candidate_keys([
+        transaction1,
+        transaction2
+    ])
+
+    assert len(candidate_keys) == 2
+
+def test_different_transaction_types_produce_different_candidate_keys():
+    transaction1 = create_transaction("Google Pay", "850.00")
+
+    transaction2 = create_transaction("Google Pay", "850.00")
+    transaction2["transaction_type"] = "income"
+
+    candidate_keys = get_import_candidate_keys([
+        transaction1,
+        transaction2
+    ])
+
+    assert len(candidate_keys) == 2

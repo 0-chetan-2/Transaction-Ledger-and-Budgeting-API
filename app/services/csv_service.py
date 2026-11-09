@@ -240,3 +240,23 @@ def filter_duplicate_transactions(
             existing_fingerprints.add(fingerprint)
 
     return new_transactions, duplicates
+
+
+def get_import_candidate_keys(
+    transactions: list[dict]
+) -> set[tuple]:
+
+    candidate_keys = set()
+
+    for transaction in transactions:
+        fingerprint = generate_transaction_fingerprint(
+            transaction
+        )
+
+        candidate_keys.add((
+            fingerprint[0],  # transaction date
+            fingerprint[1],  # amount
+            fingerprint[2]   # transaction type
+        ))
+
+    return candidate_keys

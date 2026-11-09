@@ -226,6 +226,50 @@ The results should be interpreted within the context of the benchmark environmen
 
 Further testing with larger datasets, concurrent users, and realistic application traffic would provide additional insight.
 
+## CSV Deduplication Query Optimization
+
+### Benchmark setup
+
+- Benchmark database: `transaction_ledger_benchmark`
+- Existing transactions for benchmark user: 1,000
+- Incoming transactions: 100
+- Candidate keys: 100
+- Runs: 10
+- Measurement: median query and fingerprint-processing time
+
+### Results
+
+| Metric | Original approach | Optimized approach |
+|---|---:|---:|
+| Database query | 13.233 ms | 7.873 ms |
+| Fingerprint processing | 4.911 ms | 0.440 ms |
+| Existing rows processed | 1,000 | 100 |
+| Combined time | 18.144 ms | 8.313 ms |
+
+### Improvements
+
+- Combined query and fingerprint time decreased by approximately 54.2%.
+- Database query time decreased by approximately 40.5%.
+- Fingerprint processing time decreased by approximately 91%.
+- Candidate filtering reduced the existing records processed from 1,000 to 100.
+- Duplicate detection correctness was verified against the original approach.
+
+### Implementation
+
+The optimized import workflow:
+
+1. Generates candidate keys using transaction date, amount, and transaction type.
+2. Acquires a transaction-scoped PostgreSQL advisory lock.
+3. Queries existing records in batches of candidate keys.
+4. Calculates full fingerprints for the candidate records.
+5. Performs exact duplicate filtering before insertion.
+
+### Limitations
+
+These are local synthetic benchmark results using a warm database cache and 10 runs. They do not represent production performance guarantees.
+
+The benchmark excludes CSV parsing, lock acquisition, insertion, and transaction commit time.
+
 ## 10. Conclusion
 
 The benchmark demonstrates that carefully selected composite indexes can substantially improve database read performance.
