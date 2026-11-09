@@ -19,10 +19,16 @@ from app.models.budget import Budget
 config = context.config
 
 from app.core.config import settings
+import os
+
+database_url = os.getenv(
+    "ALEMBIC_DATABASE_URL",
+    settings.database_url
+)
 
 config.set_main_option(
     "sqlalchemy.url",
-    settings.database_url.replace("%", "%%")
+    database_url.replace("%", "%%")
 )
 
 # Interpret the config file for Python logging.
@@ -66,7 +72,7 @@ def run_migrations_offline() -> None:
         context.run_migrations()
             
             
-def do_run_migrations(connection):
+def do_run_migrations(connection) -> None:
     context.configure(
         connection=connection,
         target_metadata=target_metadata,

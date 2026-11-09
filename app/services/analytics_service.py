@@ -1,6 +1,7 @@
 
 import uuid
 from decimal import Decimal
+from datetime import datetime,timezone
 
 from sqlalchemy import select, func, case, extract
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +15,8 @@ async def get_monthly_analytics(
     user_id: uuid.UUID,
     year: int
 ) -> list[MonthlyAnalyticsItem]:
+    start_date = datetime(year, 1, 1, tzinfo=timezone.utc)
+    end_date = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
 
     month_expression = extract(
         "month", Transaction.transaction_date
@@ -41,7 +44,8 @@ async def get_monthly_analytics(
         )
         .where(
             Transaction.user_id == user_id,
-            extract("year", Transaction.transaction_date) == year
+            Transaction.transaction_date >= start_date,
+            Transaction.transaction_date < end_date
         )
         .group_by(month_expression)
         .order_by(month_expression)
