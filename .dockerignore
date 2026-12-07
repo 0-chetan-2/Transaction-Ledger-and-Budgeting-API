@@ -20,4 +20,4 @@ __pycache__/
 
 tests/
 scripts/
-alembic_benchmark.ini
+scripts/alembic_benchmark.ini

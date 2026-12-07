@@ -2,7 +2,7 @@
 
 This setup is separate from the development and pytest database stacks. It uses Compose project `transaction-ledger-e2e`, PostgreSQL database `transaction_ledger_e2e`, and volume `transaction_ledger_e2e_postgres_data`.
 
-Do not use the regular `compose.yaml` for E2E. Its migration service targets the development database and its PostgreSQL data is stored in `postgres_data`.
+Do not use the regular `docker/compose.yaml` for E2E. Its migration service targets the development database and its PostgreSQL data is stored in `postgres_data`.
 
 ## Environment
 
@@ -25,8 +25,8 @@ if (-not (Test-Path .env.e2e)) {
     Write-Host ".env.e2e already exists; preserving its configured credentials."
 }
 
-docker compose --env-file .env.e2e -f compose.e2e.yaml config --quiet
-docker compose --env-file .env.e2e -p transaction-ledger-e2e -f compose.e2e.yaml up -d --build --wait e2e-api
+docker compose --env-file .env.e2e -f docker/compose.e2e.yaml config --quiet
+docker compose --env-file .env.e2e -p transaction-ledger-e2e -f docker/compose.e2e.yaml up -d --build --wait e2e-api
 ```
 
 The database service publishes `127.0.0.1:55433` only for local verification. The API is published at `127.0.0.1:8001`. The API container connects to `e2e-db:5432` on the E2E-only Compose network.
@@ -38,13 +38,13 @@ The `e2e-preflight` service must complete successfully before PostgreSQL is star
 Verify URL targets from inside the E2E API container without printing the URLs:
 
 ```powershell
-docker compose --env-file .env.e2e -p transaction-ledger-e2e -f compose.e2e.yaml exec e2e-api python /app/e2e_preflight.py
+docker compose --env-file .env.e2e -p transaction-ledger-e2e -f docker/compose.e2e.yaml exec e2e-api python /app/e2e_preflight.py
 ```
 
 Verify the database identity with a read-only query:
 
 ```powershell
-docker compose --env-file .env.e2e -p transaction-ledger-e2e -f compose.e2e.yaml exec e2e-db psql -U ledger_e2e -d transaction_ledger_e2e -Atc "SELECT current_database();"
+docker compose --env-file .env.e2e -p transaction-ledger-e2e -f docker/compose.e2e.yaml exec e2e-db psql -U ledger_e2e -d transaction_ledger_e2e -Atc "SELECT current_database();"
 ```
 
 The expected output is `transaction_ledger_e2e`. Check API health:
@@ -60,7 +60,7 @@ The response should report a healthy API with a connected database.
 Stop only the E2E services. This preserves the E2E named volume and all E2E database contents:
 
 ```powershell
-docker compose --env-file .env.e2e -p transaction-ledger-e2e -f compose.e2e.yaml stop e2e-api e2e-migrate e2e-db
+docker compose --env-file .env.e2e -p transaction-ledger-e2e -f docker/compose.e2e.yaml stop e2e-api e2e-migrate e2e-db
 ```
 
 Never use `docker compose down -v`, volume prune/remove commands, or the development Compose project as E2E cleanup.

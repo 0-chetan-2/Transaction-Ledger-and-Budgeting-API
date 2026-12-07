@@ -23,7 +23,9 @@ services:
       retries: 5
 
   migrate:
-    build: .
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
     command: ["alembic", "upgrade", "head"]
     restart: "no"
     environment:
@@ -33,7 +35,9 @@ services:
         condition: service_healthy
 
   api:
-    build: .
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
     restart: unless-stopped
     ports:
       - "127.0.0.1:8000:8000"

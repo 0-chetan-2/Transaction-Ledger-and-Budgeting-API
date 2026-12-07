@@ -11,8 +11,8 @@ x-e2e-app-environment: &e2e-app-environment
 services:
   e2e-preflight:
     build:
-      context: .
-      dockerfile: Dockerfile.e2e
+      context: ..
+      dockerfile: docker/Dockerfile.e2e
     command: ["python", "/app/e2e_preflight.py"]
     restart: "no"
     environment: *e2e-app-environment
@@ -39,8 +39,8 @@ services:
 
   e2e-migrate:
     build:
-      context: .
-      dockerfile: Dockerfile.e2e
+      context: ..
+      dockerfile: docker/Dockerfile.e2e
     command:
       - sh
       - -c
@@ -55,8 +55,8 @@ services:
 
   e2e-api:
     build:
-      context: .
-      dockerfile: Dockerfile.e2e
+      context: ..
+      dockerfile: docker/Dockerfile.e2e
     command:
       - sh
       - -c

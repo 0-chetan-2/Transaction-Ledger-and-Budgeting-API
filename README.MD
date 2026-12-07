@@ -112,14 +112,15 @@ The regular Docker Compose stack runs PostgreSQL, a one-shot migration service, 
 │   ├── playwright.config.ts
 │   ├── vitest.config.ts
 │   └── package.json
-├── docs/                     # E2E infrastructure and benchmark notes
-├── scripts/                  # Local benchmark scripts
-├── Dockerfile                # Development API image
-├── Dockerfile.e2e            # E2E API/migration image with preflight
+├── docker/
+│   ├── Dockerfile            # Development API image
+│   ├── Dockerfile.e2e        # E2E API/migration image with preflight
+│   ├── compose.yaml          # Development PostgreSQL, migration and API
+│   ├── compose.e2e.yaml      # Isolated browser-test stack
+│   └── e2e_preflight.py      # Fail-closed E2E database target guard
+├── docs/                     # QA audit, E2E infrastructure and benchmark notes
+├── scripts/                  # Local benchmark scripts and benchmark Alembic config
 ├── alembic.ini
-├── compose.yaml              # Development PostgreSQL, migration and API
-├── compose.e2e.yaml          # Isolated browser-test stack
-├── e2e_preflight.py          # Fail-closed E2E database target guard
 ├── .env.example              # Non-secret development template
 ├── .env.e2e.example          # Non-secret E2E template
 ├── pytest.ini
@@ -303,21 +304,21 @@ The development API can be started with Docker Compose (recommended below), or w
 
 ## Docker Compose setup
 
-The root `compose.yaml` is the **development** stack. It defines PostgreSQL 16 (`db`), an Alembic migration job (`migrate`), and FastAPI (`api`). Its named volume is `postgres_data`; this is development data, not the unit-test or E2E database.
+The `docker/compose.yaml` file defines the **development** stack. It defines PostgreSQL 16 (`db`), an Alembic migration job (`migrate`), and FastAPI (`api`). Its named volume is `postgres_data`; this is development data, not the unit-test or E2E database.
 
 After preparing `.env`, validate and start the development stack from the repository root:
 
 ```powershell
-docker compose -f compose.yaml config --quiet
-docker compose -f compose.yaml up -d --build --wait
-docker compose -f compose.yaml ps
+docker compose --env-file .env -f docker/compose.yaml config --quiet
+docker compose --env-file .env -f docker/compose.yaml up -d --build --wait
+docker compose --env-file .env -f docker/compose.yaml ps
 Invoke-RestMethod http://127.0.0.1:8000/health
 ```
 
 The Compose API binds to `127.0.0.1:8000`. Compose starts the database, waits for its health check, runs migrations, and starts the API after migration success. Run the frontend separately as described below. To stop the development services while retaining `postgres_data`, use:
 
 ```powershell
-docker compose -f compose.yaml down
+docker compose --env-file .env -f docker/compose.yaml down
 ```
 
 Do not add `-v` to the command: removing the volume deletes the development database contents.
@@ -402,8 +403,8 @@ if (-not (Test-Path .env.e2e)) {
 Start the separate E2E stack. Its preflight validates the configured database targets before PostgreSQL initialization; migrations and API startup repeat the guard before importing/running application processes.
 
 ```powershell
-docker compose --env-file .env.e2e -f compose.e2e.yaml config --quiet
-docker compose --env-file .env.e2e -p transaction-ledger-e2e -f compose.e2e.yaml up -d --build --wait e2e-api
+docker compose --env-file .env.e2e -f docker/compose.e2e.yaml config --quiet
+docker compose --env-file .env.e2e -p transaction-ledger-e2e -f docker/compose.e2e.yaml up -d --build --wait e2e-api
 Invoke-RestMethod http://127.0.0.1:8001/health
 ```
 
@@ -426,7 +427,7 @@ Playwright is configured for Chromium, one worker, list reporting, screenshots o
 
 ## E2E database isolation and safety
 
-The E2E infrastructure is defined in `compose.e2e.yaml`, not the development `compose.yaml`. It uses:
+The E2E infrastructure is defined in `docker/compose.e2e.yaml`, not the development `docker/compose.yaml`. It uses:
 
 - Database: `transaction_ledger_e2e`.
 - Internal database host/port: `e2e-db:5432`.
@@ -439,7 +440,7 @@ Both `DATABASE_URL` and `ALEMBIC_DATABASE_URL` are composed to target the E2E da
 Stop E2E services without deleting its persistent data:
 
 ```powershell
-docker compose --env-file .env.e2e -p transaction-ledger-e2e -f compose.e2e.yaml stop e2e-api e2e-migrate e2e-db
+docker compose --env-file .env.e2e -p transaction-ledger-e2e -f docker/compose.e2e.yaml stop e2e-api e2e-migrate e2e-db
 ```
 
 Run-scoped identities reduce collisions between runs; they do not remove prior rows. Keep this persistent test data isolated and do not use it as development or production data.
