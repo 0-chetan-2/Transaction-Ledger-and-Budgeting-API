@@ -1,6 +1,8 @@
 
 import pytest
 from sqlalchemy import select, func
+from decimal import Decimal
+from datetime import datetime, timedelta, timezone
 
 import asyncio
 from sqlalchemy import text
@@ -143,12 +145,220 @@ async def test_csv_upload_with_invalid_rows(
     assert data["rejected_count"] == 1
     assert data["inserted_count"] == 2
     assert len(data["rejected_rows"]) == 1
-    assert data["rejected_rows"][0]["row_number"] == 3
+    assert data["rejected_rows"] == [
+        {
+            "row_number": 3,
+            "reason": "Credit (Cr) must contain a positive amount",
+        }
+    ]
 
     result = await test_db.execute(
         select(func.count(Transaction.id))
     )
 
+    assert result.scalar_one() == 2
+
+
+@pytest.mark.asyncio
+async def test_csv_upload_rejects_empty_file(client, auth_headers):
+    response = await client.post(
+        "/transactions/import",
+        headers=auth_headers,
+        files={"file": ("empty.csv", b"", "text/csv")},
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Uploaded file is empty"}
+
+
+@pytest.mark.asyncio
+async def test_csv_upload_rejects_non_utf8_content(client, auth_headers):
+    response = await client.post(
+        "/transactions/import",
+        headers=auth_headers,
+        files={"file": ("invalid.csv", b"\xff\xfe", "text/csv")},
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "detail": "Invalid file encoding. Please upload a UTF-8 CSV file"
+    }
+
+
+@pytest.mark.asyncio
+async def test_header_only_csv_returns_zero_counts_and_persists_nothing(
+    client, auth_headers, test_db, test_user
+):
+    header_only_csv = SAMPLE_CSV.splitlines()[0]
+    response = await client.post(
+        "/transactions/import",
+        headers=auth_headers,
+        files={
+            "file": (
+                "header-only.csv",
+                header_only_csv.encode("utf-8"),
+                "text/csv",
+            )
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "filename": "header-only.csv",
+        "user_id": str(test_user.id),
+        "total_rows": 0,
+        "successful_count": 0,
+        "rejected_count": 0,
+        "inserted_count": 0,
+        "duplicate_count": 0,
+        "rejected_rows": [],
+    }
+    result = await test_db.execute(select(func.count(Transaction.id)))
+    assert result.scalar_one() == 0
+
+
+@pytest.mark.asyncio
+async def test_imported_debit_and_credit_preserve_contract_fields(
+    client, auth_headers, test_db, test_user
+):
+    csv_content = """Date,Transaction Date,Description / Particulars,Cheque No,Debit (Dr),Credit (Cr),Balance,Branch
+2024-02-29,2024-02-29,  debit purchase  ,CHEQUE-001,12.34,,100.00,HYDERABAD
+2024-03-01,2024-03-01,  credit refund  ,REF-002,,123.45,223.45,HYDERABAD
+"""
+    response = await client.post(
+        "/transactions/import",
+        headers=auth_headers,
+        files={"file": ("fields.csv", csv_content.encode("utf-8"), "text/csv")},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["inserted_count"] == 2
+    result = await test_db.execute(
+        select(Transaction)
+        .where(Transaction.user_id == test_user.id)
+        .order_by(Transaction.transaction_date)
+    )
+    transactions = result.scalars().all()
+
+    assert [transaction.amount for transaction in transactions] == [
+        Decimal("12.34"),
+        Decimal("123.45"),
+    ]
+    assert [transaction.transaction_type for transaction in transactions] == [
+        "expense",
+        "income",
+    ]
+    assert [transaction.description for transaction in transactions] == [
+        "debit purchase",
+        "credit refund",
+    ]
+    for transaction in transactions:
+        assert transaction.category == "Uncategorized"
+        assert transaction.source == "csv"
+        assert transaction.merchant is None
+    assert [transaction.external_reference for transaction in transactions] == [
+        "CHEQUE-001",
+        "REF-002",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_december_31_csv_import_keeps_ist_instant_and_year_analytics(
+    client, auth_headers, test_db, test_user
+):
+    csv_content = (
+        "Date,Transaction Date,Description / Particulars,Cheque No,"
+        "Debit (Dr),Credit (Cr),Balance,Branch\n"
+        "2025-12-31,2025-12-31,Year-end expense,IST-YEAR-END,10.25,,100.00,HYDERABAD\n"
+    )
+    response = await client.post(
+        "/transactions/import",
+        headers=auth_headers,
+        files={"file": ("year-end.csv", csv_content.encode("utf-8"), "text/csv")},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["inserted_count"] == 1
+
+    result = await test_db.execute(
+        select(Transaction).where(
+            Transaction.user_id == test_user.id,
+            Transaction.external_reference == "IST-YEAR-END",
+        )
+    )
+    imported = result.scalar_one()
+    ist = timezone(timedelta(hours=5, minutes=30))
+    assert imported.transaction_date == datetime(2025, 12, 31, tzinfo=ist)
+
+    monthly = await client.get(
+        "/analytics/monthly",
+        params={"year": 2025},
+        headers=auth_headers,
+    )
+    categories = await client.get(
+        "/analytics/categories",
+        params={"month": 12, "year": 2025},
+        headers=auth_headers,
+    )
+
+    assert monthly.status_code == categories.status_code == 200
+    december = next(item for item in monthly.json()["months"] if item["month"] == 12)
+    assert Decimal(december["expenses"]) == Decimal("10.25")
+    assert categories.json()["categories"] == [
+        {"category": "Uncategorized", "total": "10.25"}
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("field", "replacement"),
+    [
+        pytest.param("Original purchase", "Updated purchase", id="description"),
+        pytest.param("CHEQUE-001", "CHEQUE-002", id="cheque-reference"),
+    ],
+)
+async def test_changed_fingerprint_field_is_imported_as_new_transaction(
+    client, auth_headers, test_db, test_user, field, replacement
+):
+    header = SAMPLE_CSV.splitlines()[0]
+
+    def csv_with(value):
+        return (
+            f"{header}\n"
+            f"2026-10-07,2026-10-07,Original purchase,CHEQUE-001,"
+            f"850.00,,45000.00,HYDERABAD\n"
+        ).replace(field, value)
+
+    first_response = await client.post(
+        "/transactions/import",
+        headers=auth_headers,
+        files={
+            "file": ("first.csv", csv_with(field).encode("utf-8"), "text/csv")
+        },
+    )
+    assert first_response.status_code == 200
+    assert first_response.json()["inserted_count"] == 1
+
+    second_response = await client.post(
+        "/transactions/import",
+        headers=auth_headers,
+        files={
+            "file": (
+                "changed.csv",
+                csv_with(replacement).encode("utf-8"),
+                "text/csv",
+            )
+        },
+    )
+
+    assert second_response.status_code == 200
+    assert second_response.json()["inserted_count"] == 1
+    assert second_response.json()["duplicate_count"] == 0
+    result = await test_db.execute(
+        select(func.count(Transaction.id)).where(
+            Transaction.user_id == test_user.id
+        )
+    )
     assert result.scalar_one() == 2
 
 @pytest.mark.asyncio

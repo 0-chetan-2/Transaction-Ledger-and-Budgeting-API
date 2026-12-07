@@ -1,7 +1,14 @@
 venv/
+TLB-api/
 __pycache__/
 *.pyc
+.coverage
+.coverage.*
 .env
+.env.e2e
+.env.e2e.*
+!.env.e2e.example
 .pytest_cache/
+node_modules/
 .idea/
 .vscode/

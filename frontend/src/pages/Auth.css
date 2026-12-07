@@ -1,0 +1,143 @@
+.auth-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #111315;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 420px;
+  padding: 36px;
+  background: #181b1e;
+  border: 1px solid #292d31;
+  border-radius: 12px;
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #e5e7eb;
+  font-size: 21px;
+  font-weight: 600;
+  margin-bottom: 42px;
+}
+
+.auth-brand-mark {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  color: #36b37e;
+  background: #202b26;
+  border-radius: 8px;
+}
+
+.auth-heading h1 {
+  color: #e5e7eb;
+  font-size: 25px;
+  margin: 0 0 8px;
+}
+
+.auth-heading p {
+  color: #92999f;
+  font-size: 14px;
+  margin: 0 0 30px;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.auth-form label {
+  color: #cbd0d5;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.auth-form input {
+  width: 100%;
+  padding: 12px 13px;
+  margin-bottom: 10px;
+  color: #e5e7eb;
+  background: #111315;
+  border: 1px solid #343a40;
+  border-radius: 6px;
+  outline: none;
+  font: inherit;
+  font-size: 14px;
+}
+
+.auth-form input:focus {
+  border-color: #36b37e;
+}
+
+.auth-form button {
+  margin-top: 8px;
+  padding: 12px;
+  color: #07150e;
+  background: #36b37e;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auth-form button:hover {
+  background: #43c58d;
+}
+
+.auth-form button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.auth-error {
+  color: #f08080;
+  font-size: 13px;
+  margin: 0;
+}
+
+.auth-footer {
+  color: #92999f;
+  text-align: center;
+  font-size: 13px;
+  margin: 26px 0 0;
+}
+
+.auth-footer a {
+  color: #36b37e;
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.auth-footer a:hover {
+  text-decoration: underline;
+}
+
+.brand-period {
+  color: #36b37e;
+}
+
+.profile-logout {
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  color: #92999f;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.2s, background 0.2s;
+}
+
+.profile-logout:hover {
+  color: #f08080;
+  background: #292020;
+}

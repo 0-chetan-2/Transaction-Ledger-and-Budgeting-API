@@ -1,5 +1,8 @@
 
+from datetime import datetime
 from decimal import Decimal
+
+import pytest
 
 
 async def test_monthly_analytics(client, auth_headers):
@@ -264,3 +267,80 @@ async def test_analytics_user_isolation(
     assert Decimal(summary["total_income"]) == Decimal("0.00")
     assert Decimal(summary["total_expenses"]) == Decimal("0.00")
     assert Decimal(summary["net_balance"]) == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_analytics_uses_ist_calendar_year_for_utc_and_ist_instants(
+    client, auth_headers
+):
+    transactions = [
+        ("2025-12-31T23:59:59+05:30", "expense", "1.00"),
+        ("2025-12-31T23:59:59.999999+05:30", "expense", "2.00"),
+        ("2026-01-01T00:00:00+05:30", "income", "3.00"),
+        # Same instant as the preceding transaction, expressed in UTC.
+        ("2025-12-31T18:30:00+00:00", "income", "3.00"),
+        ("2026-01-01T00:00:00.000001+05:30", "expense", "4.00"),
+    ]
+    created = []
+    for transaction_date, transaction_type, amount in transactions:
+        response = await client.post(
+            "/transactions/",
+            headers=auth_headers,
+            json={
+                "amount": amount,
+                "transaction_type": transaction_type,
+                "category": "Boundary",
+                "transaction_date": transaction_date,
+            },
+        )
+        assert response.status_code == 201
+        created.append(response.json())
+
+    assert datetime.fromisoformat(created[2]["transaction_date"]) == datetime.fromisoformat(
+        created[3]["transaction_date"]
+    )
+
+    previous_year = await client.get(
+        "/analytics/monthly",
+        params={"year": 2025},
+        headers=auth_headers,
+    )
+    next_year = await client.get(
+        "/analytics/monthly",
+        params={"year": 2026},
+        headers=auth_headers,
+    )
+    december_categories = await client.get(
+        "/analytics/categories",
+        params={"month": 12, "year": 2025},
+        headers=auth_headers,
+    )
+    january_categories = await client.get(
+        "/analytics/categories",
+        params={"month": 1, "year": 2026},
+        headers=auth_headers,
+    )
+
+    assert previous_year.status_code == next_year.status_code == 200
+    assert previous_year.json()["months"] == [
+        {
+            "month": 12,
+            "income": "0.00",
+            "expenses": "3.00",
+            "balance": "-3.00",
+        }
+    ]
+    assert next_year.json()["months"] == [
+        {
+            "month": 1,
+            "income": "6.00",
+            "expenses": "4.00",
+            "balance": "2.00",
+        }
+    ]
+    assert december_categories.json()["categories"] == [
+        {"category": "Boundary", "total": "3.00"}
+    ]
+    assert january_categories.json()["categories"] == [
+        {"category": "Boundary", "total": "4.00"}
+    ]

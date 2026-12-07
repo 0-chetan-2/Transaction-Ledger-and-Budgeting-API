@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.db.session import get_db
 from app.models.user import User
@@ -16,6 +17,31 @@ router = APIRouter(
     tags=["Authentication"]
 )
 
+
+def _is_email_unique_violation(error: IntegrityError) -> bool:
+    original_error = error.orig
+    inspected_errors = set()
+
+    while original_error is not None and id(original_error) not in inspected_errors:
+        inspected_errors.add(id(original_error))
+        diagnostic = getattr(original_error, "diag", None)
+        constraint_name = getattr(original_error, "constraint_name", None) or getattr(
+            diagnostic, "constraint_name", None
+        )
+        sqlstate = getattr(original_error, "sqlstate", None) or getattr(
+            original_error, "pgcode", None
+        )
+        if sqlstate == "23505" and constraint_name == "users_email_key":
+            return True
+
+        original_error = (
+            getattr(original_error, "orig", None)
+            or getattr(original_error, "__cause__", None)
+            or getattr(original_error, "__context__", None)
+        )
+
+    return False
+
 @router.post("/register",response_model=UserResponse,status_code=status.HTTP_201_CREATED)
 async def register_user(user_data:UserCreate,db:AsyncSession=Depends(get_db)):
     statement = select(User).where(User.email == user_data.email)
@@ -30,7 +56,18 @@ async def register_user(user_data:UserCreate,db:AsyncSession=Depends(get_db)):
     hashed_password=hash_password(user_data.password)
     user=User(username=user_data.username,email=user_data.email,password_hash=hashed_password)
     db.add(user)
-    await db.commit()
+
+    try:
+        await db.commit()
+    except SQLAlchemyError as exc:
+        await db.rollback()
+        if isinstance(exc, IntegrityError) and _is_email_unique_violation(exc):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Email already registered"
+            ) from exc
+        raise
+
     await db.refresh(user)
     return user
 

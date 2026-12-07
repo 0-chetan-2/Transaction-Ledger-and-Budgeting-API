@@ -70,6 +70,34 @@ def test_different_amount_is_not_duplicate():
     assert len(new_transactions) == 2
     assert len(duplicates) == 0
 
+
+def test_changed_description_is_not_a_duplicate():
+    existing_transaction = create_transaction("Google Pay")
+    changed_transaction = create_transaction("Google Pay refund")
+
+    new_transactions, duplicates = filter_duplicate_transactions(
+        [changed_transaction],
+        {generate_transaction_fingerprint(existing_transaction)},
+    )
+
+    assert new_transactions == [changed_transaction]
+    assert duplicates == []
+
+
+def test_changed_cheque_reference_is_not_a_duplicate():
+    existing_transaction = create_transaction("Google Pay")
+    existing_transaction["external_reference"] = "CHEQUE-001"
+    changed_transaction = create_transaction("Google Pay")
+    changed_transaction["external_reference"] = "CHEQUE-002"
+
+    new_transactions, duplicates = filter_duplicate_transactions(
+        [changed_transaction],
+        {generate_transaction_fingerprint(existing_transaction)},
+    )
+
+    assert new_transactions == [changed_transaction]
+    assert duplicates == []
+
 def test_identical_transactions_produce_one_candidate_key():
     transaction1 = create_transaction("Google Pay", "850.00")
     transaction2 = create_transaction("Google Pay", "850.00")

@@ -2,9 +2,11 @@ from fastapi import Query
 from sqlalchemy import select, desc, asc
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 import uuid
 
+from app.models.user import User
+from app.core.security import create_access_token
 from app.db.session import get_db
 from app.models.budget import Budget
 from app.models.user import User
@@ -184,8 +186,13 @@ async def delete_budget(
             detail="Budget not found"
         )
 
-    # 2. Delete budget
-    await db.delete(budget)
-
-    # 3. Commit deletion
-    await db.commit()
+    # 2. Delete budget and commit
+    try:
+        await db.delete(budget)
+        await db.commit()
+    except SQLAlchemyError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to delete budget",
+        )

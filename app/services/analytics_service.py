@@ -1,7 +1,7 @@
 
 import uuid
 from decimal import Decimal
-from datetime import datetime,timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, func, case, extract
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,16 +10,26 @@ from app.models.transaction import Transaction
 from app.schemas.analytics import MonthlyAnalyticsItem,CategoryAnalyticsItem,FinancialSummaryResponse
 
 
+REPORTING_TIMEZONE = timezone(timedelta(hours=5, minutes=30))
+
+
 async def get_monthly_analytics(
     db: AsyncSession,
     user_id: uuid.UUID,
     year: int
 ) -> list[MonthlyAnalyticsItem]:
-    start_date = datetime(year, 1, 1, tzinfo=timezone.utc)
-    end_date = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
+    start_date = datetime(year, 1, 1, tzinfo=REPORTING_TIMEZONE).astimezone(
+        timezone.utc
+    )
+    end_date = datetime(year + 1, 1, 1, tzinfo=REPORTING_TIMEZONE).astimezone(
+        timezone.utc
+    )
 
+    reporting_transaction_date = func.timezone(
+        "Asia/Kolkata", Transaction.transaction_date
+    )
     month_expression = extract(
-        "month", Transaction.transaction_date
+        "month", reporting_transaction_date
     )
 
     income_expression = func.sum(
@@ -79,6 +89,9 @@ async def get_category_analytics(
     year: int
 ) -> list[CategoryAnalyticsItem]:
 
+    reporting_transaction_date = func.timezone(
+        "Asia/Kolkata", Transaction.transaction_date
+    )
     query = (
         select(
             Transaction.category.label("category"),
@@ -87,8 +100,8 @@ async def get_category_analytics(
         .where(
             Transaction.user_id == user_id,
             Transaction.transaction_type == "expense",
-            extract("month", Transaction.transaction_date) == month,
-            extract("year", Transaction.transaction_date) == year
+            extract("month", reporting_transaction_date) == month,
+            extract("year", reporting_transaction_date) == year
         )
         .group_by(Transaction.category)
         .order_by(func.sum(Transaction.amount).desc())

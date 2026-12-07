@@ -4,6 +4,7 @@ x-app-environment: &app-environment
   SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
   ALGORITHM: HS256
   ACCESS_TOKEN_EXPIRE_MINUTES: 30
+  CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS-http://localhost:5173}
 
 services:
   db:

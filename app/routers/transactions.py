@@ -63,13 +63,13 @@ async def create_transaction(
 async def import_transactions(
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
     # 1. Validate filename
     if not file.filename or not file.filename.lower().endswith(".csv"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only CSV files are supported"
+            detail="Only CSV files are supported",
         )
 
     # 2. Read uploaded file
@@ -77,14 +77,13 @@ async def import_transactions(
 
     if not content:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Uploaded file is empty"
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty"
         )
 
     if len(content) > MAX_CSV_SIZE:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail="CSV file exceeds the maximum allowed size of 5 MB"
+            detail="CSV file exceeds the maximum allowed size of 5 MB",
         )
 
     # 3. Decode CSV
@@ -93,17 +92,14 @@ async def import_transactions(
     except UnicodeDecodeError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid file encoding. Please upload a UTF-8 CSV file"
+            detail="Invalid file encoding. Please upload a UTF-8 CSV file",
         )
 
     # 4. Parse and validate CSV
     try:
         result = process_union_bank_csv(csv_content)
     except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(exc)
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
     valid_transactions = result["valid_transactions"]
 
@@ -113,11 +109,8 @@ async def import_transactions(
     # 6. Acquire advisory lock and query candidate records
     try:
         await db.execute(
-            text(
-                "SELECT pg_advisory_xact_lock("
-                "hashtextextended(:user_id, 0))"
-            ),
-            {"user_id": str(current_user.id)}
+            text("SELECT pg_advisory_xact_lock(" "hashtextextended(:user_id, 0))"),
+            {"user_id": str(current_user.id)},
         )
 
         existing_fingerprints = set()
@@ -127,17 +120,13 @@ async def import_transactions(
         batch_size = 200
 
         for start in range(0, len(candidate_key_list), batch_size):
-            batch = candidate_key_list[
-                start:start + batch_size
-            ]
+            batch = candidate_key_list[start : start + batch_size]
 
             conditions = []
 
             for transaction_date, amount, transaction_type in batch:
                 start_datetime = datetime.combine(
-                    transaction_date,
-                    time.min,
-                    tzinfo=IST
+                    transaction_date, time.min, tzinfo=IST
                 )
 
                 end_datetime = start_datetime + timedelta(days=1)
@@ -147,7 +136,7 @@ async def import_transactions(
                         Transaction.transaction_date >= start_datetime,
                         Transaction.transaction_date < end_datetime,
                         Transaction.amount == amount,
-                        Transaction.transaction_type == transaction_type
+                        Transaction.transaction_type == transaction_type,
                     )
                 )
 
@@ -155,8 +144,7 @@ async def import_transactions(
                 continue
 
             statement = select(Transaction).where(
-                Transaction.user_id == current_user.id,
-                or_(*conditions)
+                Transaction.user_id == current_user.id, or_(*conditions)
             )
 
             db_result = await db.execute(statement)
@@ -164,28 +152,26 @@ async def import_transactions(
 
             # 7. Generate full fingerprints for candidates
             for transaction in existing_transactions:
-                fingerprint = generate_transaction_fingerprint({
-                    "transaction_date": transaction.transaction_date,
-                    "amount": transaction.amount,
-                    "transaction_type": transaction.transaction_type,
-                    "description": transaction.description,
-                    "external_reference": transaction.external_reference
-                })
+                fingerprint = generate_transaction_fingerprint(
+                    {
+                        "transaction_date": transaction.transaction_date,
+                        "amount": transaction.amount,
+                        "transaction_type": transaction.transaction_type,
+                        "description": transaction.description,
+                        "external_reference": transaction.external_reference,
+                    }
+                )
 
                 existing_fingerprints.add(fingerprint)
 
         # 8. Perform exact duplicate filtering
         new_transactions, duplicates = filter_duplicate_transactions(
-            valid_transactions,
-            existing_fingerprints
+            valid_transactions, existing_fingerprints
         )
 
         # 9. Convert new transactions into ORM objects
         transactions_to_insert = [
-            Transaction(
-                **transaction_data,
-                user_id=current_user.id
-            )
+            Transaction(**transaction_data, user_id=current_user.id)
             for transaction_data in new_transactions
         ]
 
@@ -199,7 +185,7 @@ async def import_transactions(
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to import transactions"
+            detail="Failed to import transactions",
         )
 
     # 11. Return import summary
@@ -211,8 +197,9 @@ async def import_transactions(
         "rejected_count": result["rejected_count"],
         "inserted_count": len(transactions_to_insert),
         "duplicate_count": len(duplicates),
-        "rejected_rows": result["rejected_rows"]
+        "rejected_rows": result["rejected_rows"],
     }
+
 
 @router.get("/{transaction_id}", response_model=TransactionResponse)
 async def get_transaction(
@@ -242,6 +229,9 @@ async def list_transactions(
     transaction_type: Literal["income", "expense"] | None = Query(default=None),
     start_date: datetime | None = Query(default=None),
     end_date: datetime | None = Query(default=None),
+    sort_by: Literal["transaction_date", "created_at"] = Query(
+        default="transaction_date"
+    ),
 ):
     offset = (page - 1) * limit
     filters = [Transaction.user_id == current_user.id]
@@ -267,10 +257,17 @@ async def list_transactions(
     count_result = await db.execute(count_statement)
     total = count_result.scalar_one()
     total_pages = math.ceil(total / limit)
+    
+    sort_column = (
+        Transaction.created_at
+        if sort_by == "created_at"
+        else Transaction.transaction_date
+    )
+    
     statement = (
         select(Transaction)
         .where(*filters)
-        .order_by(desc(Transaction.transaction_date), desc(Transaction.id))
+        .order_by(desc(sort_column), desc(Transaction.id))
         .limit(limit)
         .offset(offset)
     )

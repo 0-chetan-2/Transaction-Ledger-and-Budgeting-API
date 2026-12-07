@@ -10,9 +10,37 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
     async_sessionmaker,
     AsyncSession,
+    AsyncEngine,
 )
 from sqlalchemy import select
-from sqlalchemy.engine import make_url
+from tests.database_safety import validate_test_database_url
+
+load_dotenv()
+
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
+# Validate all target fields before importing the application engine or exposing
+# any fixture that creates/drops tables. Errors contain field names only.
+validate_test_database_url(TEST_DATABASE_URL)
+
+from app.db import session as app_db_session
+
+
+_original_async_engine_connect = AsyncEngine.connect
+
+
+def guarded_async_engine_connect(self, *args, **kwargs):
+    if self is app_db_session.engine:
+        raise RuntimeError(
+            "The application-wide database engine is disabled in tests; "
+            "use the isolated TEST_DATABASE_URL engine instead"
+        )
+
+    return _original_async_engine_connect(self, *args, **kwargs)
+
+
+# Install this before importing the app and its API routes. Connections from
+# the explicit test_engine fixture continue through SQLAlchemy's original method.
+AsyncEngine.connect = guarded_async_engine_connect
 
 from app.main import app
 from app.db.base import Base
@@ -21,26 +49,10 @@ from app.models.user import User
 from app.core.security import create_access_token
 
 
-load_dotenv()
-
-TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
-
-if not TEST_DATABASE_URL:
-    raise RuntimeError("TEST_DATABASE_URL is not configured")
-
-# Safety check: never run these tests against another database.
-database_name = make_url(TEST_DATABASE_URL).database
-
-if database_name != "transaction_ledger_test":
-    raise RuntimeError(
-        f"Unsafe test database: {database_name}"
-    )
-
-
 @pytest_asyncio.fixture
 async def test_engine():
     engine = create_async_engine(
-        TEST_DATABASE_URL,
+        TEST_DATABASE_URL, # type: ignore
         echo=False,
         pool_pre_ping=True
     )
@@ -115,3 +127,35 @@ def auth_headers(test_user):
     return {
         "Authorization": f"Bearer {token}"
     }
+
+@pytest_asyncio.fixture
+async def concurrent_client(test_engine):
+
+    TestSessionLocal = async_sessionmaker(
+        bind=test_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=True
+    )
+
+    async def override_get_db():
+        async with TestSessionLocal() as session:
+            try:
+                yield session
+            except Exception:
+                await session.rollback()
+                raise
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    transport = ASGITransport(app=app)
+
+    try:
+        async with AsyncClient(
+            transport=transport,
+            base_url="http://test"
+        ) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
