@@ -74,4 +74,30 @@ describe("Transactions date filters", () => {
             }),
         );
     });
+
+    it("resets transaction type, category, and dates when Clear filters is clicked", async () => {
+        render(<Transactions />);
+
+        await waitFor(() => expect(mockGetTransactions).toHaveBeenCalledTimes(1));
+        fireEvent.change(screen.getByLabelText("Filter transaction type"), {
+            target: { value: "expense" },
+        });
+        await waitFor(() =>
+            expect(mockGetTransactions).toHaveBeenLastCalledWith({
+                page: 1,
+                limit: 10,
+                transaction_type: "expense",
+            }),
+        );
+
+        fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+
+        expect(screen.getByLabelText("Filter transaction type")).toHaveValue("all");
+        await waitFor(() =>
+            expect(mockGetTransactions).toHaveBeenLastCalledWith({
+                page: 1,
+                limit: 10,
+            }),
+        );
+    });
 });

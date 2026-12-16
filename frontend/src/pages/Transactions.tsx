@@ -191,6 +191,7 @@ function Transactions() {
 
     // Clear all filters.
     const handleClearFilters = () => {
+        setType("all");
         setDraftCategory("");
         setDraftStartDate("");
         setDraftEndDate("");

@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import axios from "axios";
 
 import {
     CalendarDays,
@@ -24,6 +25,7 @@ import {
     getCurrentIstCalendarMonth,
     getIstMonthDateRange,
 } from "../utils/istCalendar";
+import { normalizeApiErrorDetail } from "../utils/apiError";
 
 import type { BudgetResponse } from "../types/budget";
 import type { TransactionResponse } from "../types/transaction";
@@ -187,12 +189,14 @@ function Budgets() {
             // Trigger data refresh.
             setRefreshKey((previous) => previous + 1);
 
-        } catch (err: any) {
+        } catch (err: unknown) {
+            const fallback = editingId
+                ? "Unable to update budget."
+                : "Unable to create budget.";
             setFormError(
-                err.response?.data?.detail ||
-                (editingId
-                    ? "Unable to update budget."
-                    : "Unable to create budget.")
+                axios.isAxiosError(err)
+                    ? normalizeApiErrorDetail(err.response?.data?.detail, fallback)
+                    : fallback
             );
         } finally {
             setSaving(false);
@@ -215,12 +219,16 @@ function Budgets() {
 
             setRefreshKey((previous) => previous + 1);
 
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error("Failed to delete budget:", err);
 
             setError(
-                err.response?.data?.detail ||
-                "Unable to delete budget. Please try again."
+                axios.isAxiosError(err)
+                    ? normalizeApiErrorDetail(
+                          err.response?.data?.detail,
+                          "Unable to delete budget. Please try again."
+                      )
+                    : "Unable to delete budget. Please try again."
             );
         } finally {
             setDeletingId(null);
