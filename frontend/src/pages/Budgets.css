@@ -369,3 +369,16 @@
 .budget-utilization-row .budget-over-spent {
     color: #ef4444;
 }
+
+
+/* Shared modal action styling for the budget confirmation dialog. */
+.budget-confirm-delete-button {
+    border-color: #d9534f !important;
+    background: #d9534f !important;
+    color: #ffffff !important;
+    font-weight: 600;
+}
+
+.budget-confirm-delete-button:hover:not(:disabled) {
+    background: #c64541 !important;
+}

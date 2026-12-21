@@ -239,3 +239,85 @@ describe("budget spending", () => {
         expect(screen.getByText("₹1.00 remaining")).toBeInTheDocument();
     });
 });
+
+describe("budget modal accessibility", () => {
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2025-06-15T00:00:00Z"));
+        mockGetBudgets.mockResolvedValue([budget]);
+        serveSelectedMonthExpenses();
+    });
+
+    afterEach(() => {
+        cleanup();
+        vi.useRealTimers();
+        document.body.style.overflow = "";
+    });
+
+    it("supports Escape, focus trap, focus restoration, scroll lock, and backdrop close on create dialog", async () => {
+        render(<Budgets />);
+        const trigger = await screen.findByRole("button", { name: "Create budget" });
+        trigger.focus();
+
+        fireEvent.click(trigger);
+        const dialog = screen.getByRole("dialog", { name: "Create budget" });
+        expect(dialog).toHaveAttribute("aria-modal", "true");
+        expect(document.body.style.overflow).toBe("hidden");
+
+        const categoryInput = screen.getByPlaceholderText("e.g. Food, Shopping, Travel");
+        expect(categoryInput).toHaveFocus();
+
+        const closeBtn = screen.getByRole("button", { name: "Close budget form" });
+        const submitBtn = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+        closeBtn.focus();
+        fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+        expect(submitBtn).toHaveFocus();
+
+        fireEvent.keyDown(document, { key: "Tab" });
+        expect(closeBtn).toHaveFocus();
+
+        fireEvent.keyDown(document, { key: "Escape" });
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(document.body.style.overflow).toBe("");
+        expect(trigger).toHaveFocus();
+
+        fireEvent.click(trigger);
+        const overlay = screen.getByRole("dialog").parentElement!;
+        fireEvent.mouseDown(overlay);
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(trigger).toHaveFocus();
+    });
+
+    it("supports Escape, focus trap, focus restoration, scroll lock, and backdrop close on delete confirmation dialog", async () => {
+        render(<Budgets />);
+        const deleteTrigger = await screen.findByRole("button", { name: "Delete" });
+        deleteTrigger.focus();
+
+        fireEvent.click(deleteTrigger);
+        const alertDialog = screen.getByRole("alertdialog", { name: "Delete budget?" });
+        expect(alertDialog).toHaveAttribute("aria-modal", "true");
+        expect(document.body.style.overflow).toBe("hidden");
+
+        const cancelBtn = screen.getByRole("button", { name: "Cancel" });
+        const confirmBtn = screen.getByRole("button", { name: "Delete budget" });
+        expect(cancelBtn).toHaveFocus();
+
+        fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+        expect(confirmBtn).toHaveFocus();
+
+        fireEvent.keyDown(document, { key: "Tab" });
+        expect(cancelBtn).toHaveFocus();
+
+        fireEvent.keyDown(document, { key: "Escape" });
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+        expect(document.body.style.overflow).toBe("");
+        expect(deleteTrigger).toHaveFocus();
+
+        fireEvent.click(deleteTrigger);
+        const overlay = screen.getByRole("alertdialog").parentElement!;
+        fireEvent.mouseDown(overlay);
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+        expect(deleteTrigger).toHaveFocus();
+    });
+});

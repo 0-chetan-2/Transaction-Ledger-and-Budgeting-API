@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import axios from "axios";
 
 import {
@@ -26,11 +26,13 @@ import {
     getIstMonthDateRange,
 } from "../utils/istCalendar";
 import { normalizeApiErrorDetail } from "../utils/apiError";
+import { useModalAccessibility } from "../hooks/useModalAccessibility";
 
 import type { BudgetResponse } from "../types/budget";
 import type { TransactionResponse } from "../types/transaction";
 
 import "./Budgets.css";
+import "../styles/Modal.css";
 
 const MONTHS = [
     "January", "February", "March", "April",
@@ -71,8 +73,14 @@ function Budgets() {
 
     const [editingId, setEditingId] = useState<string | null>(null);
     const [deletingId, setDeletingId] = useState<string | null>(null);
+    const [budgetToDelete, setBudgetToDelete] = useState<BudgetResponse | null>(null);
 
     const [refreshKey, setRefreshKey] = useState(0);
+    const requestIdRef = useRef(0);
+    const categoryInputRef = useRef<HTMLInputElement>(null);
+    const formDialogRef = useRef<HTMLDivElement>(null);
+    const deleteDialogRef = useRef<HTMLDivElement>(null);
+    const cancelDeleteButtonRef = useRef<HTMLButtonElement>(null);
 
     const [form, setForm] = useState({
         category: "",
@@ -83,6 +91,8 @@ function Budgets() {
 
     // Fetch budgets and expenses for the selected month.
     const fetchBudgets = useCallback(async () => {
+        const requestId = ++requestIdRef.current;
+
         try {
             setLoading(true);
             setError("");
@@ -99,24 +109,33 @@ function Budgets() {
                 }),
             ]);
 
+            // Ignore responses belonging to an older selected period.
+            if (requestId !== requestIdRef.current) return;
+
             setBudgets(budgetResponse);
             setMonthlyTransactions(transactionResponse);
 
         } catch (err) {
-            console.error("Failed to fetch budget data:", err);
-            setError("Unable to load budget data. Please try again.");
+            if (requestId === requestIdRef.current) {
+                console.error("Failed to fetch budget data:", err);
+                setError("Unable to load budget data. Please try again.");
+            }
         } finally {
-            setLoading(false);
+            if (requestId === requestIdRef.current) setLoading(false);
         }
     }, [month, year]);
 
     // Run whenever the selected period or refresh key changes.
     useEffect(() => {
-        fetchBudgets();
+        void fetchBudgets();
+        return () => {
+            // Invalidate any in-flight request when the period changes or page unmounts.
+            requestIdRef.current += 1;
+        };
     }, [fetchBudgets, refreshKey]);
 
     // Reset form.
-    const resetForm = () => {
+    const resetForm = useCallback(() => {
         setForm({
             category: "",
             amount: "",
@@ -126,7 +145,38 @@ function Budgets() {
 
         setEditingId(null);
         setFormError("");
-    };
+    }, [month, year]);
+
+    const closeFormModal = useCallback(() => {
+        if (saving) return;
+        setShowForm(false);
+        resetForm();
+    }, [saving, resetForm]);
+
+    const isDeletingSelectedBudget =
+        budgetToDelete !== null && deletingId === budgetToDelete.id;
+
+    const closeDeleteDialog = useCallback(() => {
+        if (isDeletingSelectedBudget) return;
+        setBudgetToDelete(null);
+    }, [isDeletingSelectedBudget]);
+
+    useModalAccessibility({
+        isOpen: showForm,
+        onClose: closeFormModal,
+        isBusy: saving,
+        containerRef: formDialogRef,
+        initialFocusRef: categoryInputRef,
+    });
+
+    useModalAccessibility({
+        isOpen: budgetToDelete !== null,
+        onClose: closeDeleteDialog,
+        isBusy: isDeletingSelectedBudget,
+        containerRef: deleteDialogRef,
+        initialFocusRef: cancelDeleteButtonRef,
+    });
+
 
     // Open create form.
     const handleOpenCreate = () => {
@@ -205,17 +255,12 @@ function Budgets() {
 
     // Delete budget.
     const handleDeleteBudget = async (budgetId: string) => {
-        const confirmed = window.confirm(
-            "Are you sure you want to delete this budget?"
-        );
-
-        if (!confirmed) return;
-
         try {
             setDeletingId(budgetId);
             setError("");
 
             await deleteBudget(budgetId);
+            setBudgetToDelete(null);
 
             setRefreshKey((previous) => previous + 1);
 
@@ -325,10 +370,7 @@ function Budgets() {
                         }
                         aria-label="Select year"
                     >
-                        {Array.from(
-                            { length: 6 },
-                            (_, index) => currentPeriod.year - 2 + index
-                        ).map((value) => (
+                        {Array.from({ length: 101 }, (_, index) => 2000 + index).map((value) => (
                             <option key={value} value={value}>
                                 {value}
                             </option>
@@ -487,9 +529,7 @@ function Budgets() {
                                     <button
                                         type="button"
                                         className="budget-delete-button"
-                                        onClick={() =>
-                                            handleDeleteBudget(budget.id)
-                                        }
+                                        onClick={() => setBudgetToDelete(budget)}
                                         disabled={
                                             deletingId === budget.id
                                         }
@@ -506,14 +546,76 @@ function Budgets() {
                 </div>
             )}
 
+            {/* Delete confirmation dialog */}
+            {budgetToDelete && (
+                <div
+                    className="transaction-modal-overlay"
+                    onMouseDown={(event) => {
+                        if (event.target === event.currentTarget) {
+                            closeDeleteDialog();
+                        }
+                    }}
+                >
+                    <div
+                        ref={deleteDialogRef}
+                        className="transaction-modal budget-confirm-dialog"
+                        role="alertdialog"
+                        aria-modal="true"
+                        aria-labelledby="delete-budget-title"
+                        aria-describedby="delete-budget-description"
+                    >
+                        <div className="transaction-modal-header">
+                            <div>
+                                <h2 id="delete-budget-title">Delete budget?</h2>
+                                <p id="delete-budget-description">
+                                    This will permanently delete the {budgetToDelete.category} budget for {MONTHS[budgetToDelete.month - 1]} {budgetToDelete.year}.
+                                </p>
+                            </div>
+                        </div>
+                        <div className="transaction-modal-actions">
+                            <button
+                                ref={cancelDeleteButtonRef}
+                                type="button"
+                                onClick={closeDeleteDialog}
+                                disabled={isDeletingSelectedBudget}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                className="budget-confirm-delete-button"
+                                onClick={() => void handleDeleteBudget(budgetToDelete.id)}
+                                disabled={isDeletingSelectedBudget}
+                            >
+                                {isDeletingSelectedBudget ? "Deleting..." : "Delete budget"}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Create / Edit modal */}
             {showForm && (
-                <div className="transaction-modal-overlay">
-                    <div className="transaction-modal">
+                <div
+                    className="transaction-modal-overlay"
+                    onMouseDown={(event) => {
+                        if (event.target === event.currentTarget) {
+                            closeFormModal();
+                        }
+                    }}
+                >
+                    <div
+                        ref={formDialogRef}
+                        className="transaction-modal"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="budget-modal-title"
+                        data-budget-dialog
+                    >
 
                         <div className="transaction-modal-header">
                             <div>
-                                <h2>
+                                <h2 id="budget-modal-title">
                                     {editingId
                                         ? "Edit budget"
                                         : "Create budget"}
@@ -528,10 +630,7 @@ function Budgets() {
 
                             <button
                                 type="button"
-                                onClick={() => {
-                                    setShowForm(false);
-                                    resetForm();
-                                }}
+                                onClick={closeFormModal}
                                 disabled={saving}
                                 aria-label="Close budget form"
                             >
@@ -543,6 +642,7 @@ function Budgets() {
                             <label>
                                 Category
                                 <input
+                                    ref={categoryInputRef}
                                     type="text"
                                     required
                                     minLength={1}
@@ -624,10 +724,7 @@ function Budgets() {
                             <div className="transaction-modal-actions">
                                 <button
                                     type="button"
-                                    onClick={() => {
-                                        setShowForm(false);
-                                        resetForm();
-                                    }}
+                                    onClick={closeFormModal}
                                     disabled={saving}
                                 >
                                     Cancel

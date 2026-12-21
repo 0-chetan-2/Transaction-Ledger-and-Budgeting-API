@@ -20,4 +20,25 @@ body,
 
 body {
   min-height: 100vh;
+  cursor: default;
+  caret-color: transparent;
+}
+
+input,
+textarea,
+[contenteditable="true"] {
+  cursor: text;
+  caret-color: auto;
+}
+
+button:not(:disabled),
+a[href],
+select:not(:disabled),
+[role="button"] {
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled {
+  cursor: not-allowed;
 }

@@ -31,6 +31,7 @@ import type {
 import { getIstDayDateRange } from "../utils/istCalendar";
 
 import "./Transactions.css";
+import "../styles/Modal.css";
 
 const formatCurrency = (amount: string) =>
     new Intl.NumberFormat("en-IN", {
