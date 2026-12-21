@@ -134,7 +134,7 @@ async def test_transaction_update_failure_rolls_back_changes(
 
 @pytest.mark.asyncio
 async def test_transaction_delete_failure_rolls_back_deletion(
-    client, test_db, auth_headers
+    client, test_db, auth_headers, monkeypatch
 ):
     created = await client.post(
         "/transactions/",
@@ -150,17 +150,15 @@ async def test_transaction_delete_failure_rolls_back_deletion(
     assert created.status_code == 201
     transaction_id = uuid.UUID(created.json()["id"])
 
-    def simulate_database_failure(session, flush_context, instances):
+    async def fail_commit():
         raise SQLAlchemyError("Simulated transaction delete failure")
 
-    event.listen(test_db.sync_session, "before_flush", simulate_database_failure)
-    try:
-        response = await client.delete(
-            f"/transactions/{transaction_id}",
-            headers=auth_headers,
-        )
-    finally:
-        event.remove(test_db.sync_session, "before_flush", simulate_database_failure)
+    # Atomic DELETE ... RETURNING bypasses ORM flush, so simulate failure at commit.
+    monkeypatch.setattr(test_db, "commit", fail_commit)
+    response = await client.delete(
+        f"/transactions/{transaction_id}",
+        headers=auth_headers,
+    )
 
     assert response.status_code == 500
     assert response.json() == {"detail": "Failed to delete transaction"}

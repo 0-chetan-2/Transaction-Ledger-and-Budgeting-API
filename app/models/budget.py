@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from app.models.user import User
 from sqlalchemy.orm import Mapped,mapped_column,relationship
-from sqlalchemy import String,func,DateTime,ForeignKey,Numeric,Integer,UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint, func
 from datetime import datetime
 from decimal import Decimal
 
@@ -29,5 +29,17 @@ class Budget(Base):
             "month",
             "year",
             name="uq_user_category_month_year"
+        ),
+        CheckConstraint(
+            "amount > 0",
+            name="ck_budgets_amount_positive",
+        ),
+        CheckConstraint(
+            "month BETWEEN 1 AND 12",
+            name="ck_budgets_valid_month",
+        ),
+        CheckConstraint(
+            "year BETWEEN 2000 AND 2100",
+            name="ck_budgets_valid_year",
         ),
     )

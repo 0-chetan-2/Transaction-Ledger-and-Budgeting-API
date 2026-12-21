@@ -1,3 +1,4 @@
+import asyncio
 import pytest
 import uuid
 from decimal import Decimal
@@ -714,3 +715,47 @@ async def test_budget_delete_database_failure_rolls_back_and_returns_server_erro
         select(Budget).where(Budget.id == budget_id)
     )
     assert result.scalar_one_or_none() is not None
+
+
+@pytest.mark.asyncio
+async def test_sequential_delete_budget_returns_204_then_404(
+    client, auth_headers
+):
+    created = await client.post(
+        "/budgets/",
+        headers=auth_headers,
+        json={"category": "SeqDelete", "amount": "1500.00", "month": 11, "year": 2026},
+    )
+    assert created.status_code == 201
+    budget_id = created.json()["id"]
+
+    first = await client.delete(f"/budgets/{budget_id}", headers=auth_headers)
+    second = await client.delete(f"/budgets/{budget_id}", headers=auth_headers)
+
+    assert first.status_code == 204
+    assert second.status_code == 404
+    assert second.json() == {"detail": "Budget not found"}
+
+
+@pytest.mark.asyncio
+async def test_concurrent_delete_budget_returns_single_204_and_404(
+    concurrent_client, auth_headers
+):
+    created = await concurrent_client.post(
+        "/budgets/",
+        headers=auth_headers,
+        json={"category": "RaceDelete", "amount": "1500.00", "month": 11, "year": 2026},
+    )
+    assert created.status_code == 201
+    budget_id = created.json()["id"]
+
+    responses = await asyncio.gather(
+        concurrent_client.delete(f"/budgets/{budget_id}", headers=auth_headers),
+        concurrent_client.delete(f"/budgets/{budget_id}", headers=auth_headers),
+    )
+
+    assert sorted(response.status_code for response in responses) == [204, 404]
+    get_response = await concurrent_client.get(
+        f"/budgets/{budget_id}", headers=auth_headers
+    )
+    assert get_response.status_code == 404

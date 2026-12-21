@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -753,3 +754,45 @@ async def test_create_transaction_preserves_decimal_at_supported_maximum(
 
     assert response.status_code == 201
     assert response.json()["amount"] == "9999999999.99"
+
+
+@pytest.mark.asyncio
+async def test_sequential_delete_transaction_returns_204_then_404(
+    client, auth_headers
+):
+    created = await create_transaction(client, auth_headers)
+    transaction_id = created.json()["id"]
+
+    first = await client.delete(
+        f"/transactions/{transaction_id}", headers=auth_headers
+    )
+    second = await client.delete(
+        f"/transactions/{transaction_id}", headers=auth_headers
+    )
+
+    assert first.status_code == 204
+    assert second.status_code == 404
+    assert second.json() == {"detail": "Transaction not found"}
+
+
+@pytest.mark.asyncio
+async def test_concurrent_delete_transaction_returns_single_204_and_404(
+    concurrent_client, auth_headers
+):
+    created = await create_transaction(concurrent_client, auth_headers)
+    transaction_id = created.json()["id"]
+
+    responses = await asyncio.gather(
+        concurrent_client.delete(
+            f"/transactions/{transaction_id}", headers=auth_headers
+        ),
+        concurrent_client.delete(
+            f"/transactions/{transaction_id}", headers=auth_headers
+        ),
+    )
+
+    assert sorted(response.status_code for response in responses) == [204, 404]
+    get_response = await concurrent_client.get(
+        f"/transactions/{transaction_id}", headers=auth_headers
+    )
+    assert get_response.status_code == 404

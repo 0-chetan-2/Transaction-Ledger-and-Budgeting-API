@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, status, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, desc, func
+from sqlalchemy import select, desc, func, delete
 from sqlalchemy.exc import SQLAlchemyError
 from typing import Literal
 import uuid
@@ -332,20 +332,24 @@ async def delete_transaction(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    statement = select(Transaction).where(
-        Transaction.id == transaction_id, Transaction.user_id == current_user.id
+    statement = (
+        delete(Transaction)
+        .where(
+            Transaction.id == transaction_id,
+            Transaction.user_id == current_user.id,
+        )
+        .returning(Transaction.id)
     )
 
-    result = await db.execute(statement)
-    transaction = result.scalar_one_or_none()
-
-    if transaction is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found"
-        )
-
     try:
-        await db.delete(transaction)
+        result = await db.execute(statement)
+        deleted_id = result.scalar_one_or_none()
+
+        if deleted_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Transaction not found"
+            )
+
         await db.commit()
 
     except SQLAlchemyError:

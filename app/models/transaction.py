@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from app.models.user import User
-from sqlalchemy import String,func,DateTime,ForeignKey,Text,Numeric
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Numeric, String, Text, func
 from datetime import datetime
 from decimal import Decimal
 import uuid
@@ -28,3 +28,16 @@ class Transaction(Base):
         nullable=True
     )
     user:Mapped["User"]=relationship(back_populates="transactions")
+
+    __table_args__ = (
+        CheckConstraint(
+            "amount > 0",
+            name="ck_transactions_amount_positive",
+        ),
+        CheckConstraint(
+            "transaction_type IN ('income', 'expense')",
+            name="ck_transactions_valid_type",
+        ),
+        Index("ix_transactions_user_date", "user_id", "transaction_date"),
+        Index("ix_transactions_user_category", "user_id", "category"),
+    )

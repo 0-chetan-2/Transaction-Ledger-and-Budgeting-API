@@ -1,5 +1,5 @@
 from fastapi import Query
-from sqlalchemy import select, desc, asc
+from sqlalchemy import select, desc, asc, delete
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -171,25 +171,27 @@ async def delete_budget(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    # 1. Find budget belonging to current user
-    statement = select(Budget).where(
-        Budget.id == budget_id,
-        Budget.user_id == current_user.id
+    statement = (
+        delete(Budget)
+        .where(
+            Budget.id == budget_id,
+            Budget.user_id == current_user.id,
+        )
+        .returning(Budget.id)
     )
 
-    result = await db.execute(statement)
-    budget = result.scalar_one_or_none()
-
-    if budget is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Budget not found"
-        )
-
-    # 2. Delete budget and commit
     try:
-        await db.delete(budget)
+        result = await db.execute(statement)
+        deleted_id = result.scalar_one_or_none()
+
+        if deleted_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Budget not found"
+            )
+
         await db.commit()
+
     except SQLAlchemyError:
         await db.rollback()
         raise HTTPException(
